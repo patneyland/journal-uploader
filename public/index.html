@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Journal</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      background: #f5f3f0;
+      color: #2c2c2c;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 480px;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 600;
+      margin-bottom: 24px;
+      text-align: center;
+      color: #1a1a1a;
+    }
+
+    .upload-area {
+      border: 2px dashed #ccc;
+      border-radius: 12px;
+      padding: 48px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      background: white;
+      position: relative;
+    }
+
+    .upload-area:hover, .upload-area.dragover {
+      border-color: #666;
+      background: #fafaf8;
+    }
+
+    .upload-area.has-image {
+      padding: 16px;
+      border-style: solid;
+      border-color: #ddd;
+    }
+
+    .upload-area p {
+      color: #888;
+      font-size: 0.95rem;
+      line-height: 1.5;
+    }
+
+    .upload-area .icon {
+      font-size: 2.5rem;
+      margin-bottom: 12px;
+      display: block;
+    }
+
+    .preview-img {
+      max-width: 100%;
+      max-height: 400px;
+      border-radius: 8px;
+      display: none;
+    }
+
+    .upload-area.has-image .preview-img { display: block; }
+    .upload-area.has-image .placeholder { display: none; }
+
+    input[type="file"] { display: none; }
+
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 14px;
+      margin-top: 16px;
+      border: none;
+      border-radius: 10px;
+      font-size: 1rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn-primary {
+      background: #1a1a1a;
+      color: white;
+    }
+
+    .btn-primary:hover { background: #333; }
+    .btn-primary:disabled {
+      background: #999;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      background: transparent;
+      color: #666;
+      margin-top: 8px;
+    }
+
+    .btn-secondary:hover { color: #1a1a1a; }
+
+    .status {
+      margin-top: 16px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      line-height: 1.5;
+      display: none;
+    }
+
+    .status.loading {
+      display: block;
+      background: #f0f0ee;
+      color: #555;
+    }
+
+    .status.success {
+      display: block;
+      background: #eef6ee;
+      color: #2d6a2d;
+    }
+
+    .status.error {
+      display: block;
+      background: #f6eeee;
+      color: #6a2d2d;
+    }
+
+    .transcription {
+      margin-top: 16px;
+      padding: 16px;
+      background: white;
+      border: 1px solid #e0e0e0;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      display: none;
+      max-height: 300px;
+      overflow-y: auto;
+    }
+
+    .transcription.show { display: block; }
+
+    .capture-btn {
+      display: none;
+    }
+
+    @media (max-width: 600px) {
+      .capture-btn { display: block; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Journal Entry</h1>
+
+    <div class="upload-area" id="dropZone">
+      <div class="placeholder">
+        <span class="icon">&#128221;</span>
+        <p>Drop a photo of your journal page here,<br>or tap to select</p>
+      </div>
+      <img class="preview-img" id="preview" alt="Preview">
+    </div>
+
+    <input type="file" id="fileInput" accept="image/*">
+    <input type="file" id="cameraInput" accept="image/*" capture="environment">
+
+    <button class="btn btn-primary capture-btn" id="cameraBtn">Take Photo</button>
+    <button class="btn btn-primary" id="submitBtn" disabled>Upload to Journal</button>
+    <button class="btn btn-secondary" id="clearBtn" style="display:none">Clear</button>
+
+    <div class="status" id="status"></div>
+    <div class="transcription" id="transcription"></div>
+  </div>
+
+  <script>
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const cameraInput = document.getElementById('cameraInput');
+    const cameraBtn = document.getElementById('cameraBtn');
+    const preview = document.getElementById('preview');
+    const submitBtn = document.getElementById('submitBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const status = document.getElementById('status');
+    const transcription = document.getElementById('transcription');
+
+    let currentImage = null;
+    let currentMediaType = null;
+
+    // Drag and drop
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('dragover');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('dragover');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+      if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+    });
+
+    // Click to select
+    dropZone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files.length) handleFile(e.target.files[0]);
+    });
+
+    // Camera capture (mobile)
+    cameraBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      cameraInput.click();
+    });
+    cameraInput.addEventListener('change', (e) => {
+      if (e.target.files.length) handleFile(e.target.files[0]);
+    });
+
+    function handleFile(file) {
+      if (!file.type.startsWith('image/')) return;
+
+      currentMediaType = file.type;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        preview.src = e.target.result;
+        currentImage = e.target.result.split(',')[1]; // base64 without prefix
+        dropZone.classList.add('has-image');
+        submitBtn.disabled = false;
+        clearBtn.style.display = 'block';
+        status.className = 'status';
+        transcription.className = 'transcription';
+      };
+      reader.readAsDataURL(file);
+    }
+
+    clearBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      currentImage = null;
+      currentMediaType = null;
+      preview.src = '';
+      dropZone.classList.remove('has-image');
+      submitBtn.disabled = true;
+      clearBtn.style.display = 'none';
+      status.className = 'status';
+      transcription.className = 'transcription';
+      fileInput.value = '';
+      cameraInput.value = '';
+    });
+
+    submitBtn.addEventListener('click', async () => {
+      if (!currentImage) return;
+
+      submitBtn.disabled = true;
+      status.className = 'status loading';
+      status.textContent = 'Reading your journal page...';
+      transcription.className = 'transcription';
+
+      try {
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            image: currentImage,
+            mediaType: currentMediaType,
+          }),
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) throw new Error(data.error || 'Upload failed');
+
+        status.className = 'status success';
+        status.textContent = data.appended
+          ? `Added to existing entry: ${data.filename}`
+          : `New entry created: ${data.filename}`;
+
+        transcription.textContent = data.text;
+        transcription.className = 'transcription show';
+      } catch (err) {
+        status.className = 'status error';
+        status.textContent = err.message;
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
